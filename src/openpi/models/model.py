@@ -4,27 +4,63 @@ import dataclasses
 import enum
 import logging
 import pathlib
-from typing import Generic, TypeVar
+from typing import Any, Generic, TypeVar
 
-import augmax
-from flax import nnx
-from flax import struct
-from flax import traverse_util
-import jax
-import jax.numpy as jnp
 import numpy as np
-import orbax.checkpoint as ocp
 import safetensors
 import torch
 
-from openpi.models_pytorch import pi0_pytorch
 from openpi.shared import image_tools
-import openpi.shared.array_typing as at
 
 logger = logging.getLogger("openpi")
 
-# Type variable for array types (JAX arrays, PyTorch tensors, or numpy arrays)
-ArrayT = TypeVar("ArrayT", bound=jax.Array | torch.Tensor | np.ndarray)
+# Type variable for array types
+ArrayT = TypeVar("ArrayT", bound=np.ndarray | torch.Tensor)
+
+# ---------- Lazy JAX/flax imports (only needed for JAX training, not PyTorch inference) ----------
+
+def _lazy_jax():
+    import jax
+    return jax
+
+def _lazy_jnp():
+    import jax.numpy as jnp
+    return jnp
+
+def _lazy_nnx():
+    from flax import nnx
+    return nnx
+
+def _lazy_ocp():
+    import orbax.checkpoint as ocp
+    return ocp
+
+def _lazy_traverse_util():
+    from flax import traverse_util
+    return traverse_util
+
+# Minimal shims so decorators / type annotations don't crash at import time
+class _AtShim:
+    """Stand-in for openpi.shared.array_typing when JAX is not installed."""
+    @staticmethod
+    def typecheck(cls_or_fn):
+        return cls_or_fn
+    def __getattr__(self, name):
+        return Any  # type annotations like at.Float[...] resolve to Any
+
+class _StructShim:
+    """Stand-in for flax.struct."""
+    @staticmethod
+    def dataclass(cls):
+        return dataclasses.dataclass(cls)
+
+# Try real imports; fall back to shims
+try:
+    import openpi.shared.array_typing as at
+    from flax import struct
+except Exception:
+    at = _AtShim()   # type: ignore[assignment]
+    struct = _StructShim()  # type: ignore[assignment]
 
 
 class ModelType(enum.Enum):
